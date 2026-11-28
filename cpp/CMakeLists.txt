@@ -47,7 +47,7 @@ endif()
 #
 # Pinned by full commit. To use a local checkout instead, configure with
 #   -DFETCHCONTENT_SOURCE_DIR_GGML=/path/to/ggml
-set(MUSCRIPTOR_GGML_COMMIT e91ded11bdcd78c42f9c8d3978ff6686eb4c1226)   # v0.23.0
+set(MUSCRIPTOR_GGML_COMMIT b01bbb837ebb3a211e133566324fa7631ee723de)   # v0.23.0 + Metal private-buffer fixes
 
 # No Accelerate/BLAS: ggml-blas is only reached through a backend scheduler, and
 # Model runs a single backend.
@@ -60,6 +60,10 @@ set(GGML_BLAS        OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP      OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP      OFF)
 
+# One ggml-cpu per x86-64 instruction-set level, chosen at run time
+# (cmake/ggml_cpu_variants.cmake, docs/BUILDING.md#cpu-variants).
+option(MUSCRIPTOR_CPU_VARIANTS "Build ggml-cpu for several x86-64 levels and pick one at run time" OFF)
+
 # GGML_NATIVE compiles for the build machine, and the result can fault on older
 # CPUs, so it is off unless MUSCRIPTOR_NATIVE. It must also be off for the x86_64
 # slice on an Apple Silicon host, where CMAKE_CROSSCOMPILING is false.
@@ -67,15 +71,34 @@ option(MUSCRIPTOR_NATIVE "Optimize for the build machine's CPU. Never for a ship
 set(GGML_NATIVE      ${MUSCRIPTOR_NATIVE} CACHE BOOL "" FORCE)
 set(GGML_NATIVE      ${MUSCRIPTOR_NATIVE})
 
-# x86 baseline: Ivy Bridge, the oldest CPU in a Mac that boots macOS 11. With
-# native off, ggml would otherwise enable AVX2, BMI2 and FMA too. Normal variable
-# as well as cache (CMP0077), and checked after the fetch. Ignored on ARM.
-foreach(MUSCRIPTOR_X86_FEATURE GGML_SSE42 GGML_AVX GGML_F16C)
+if(MUSCRIPTOR_CPU_VARIANTS AND MUSCRIPTOR_NATIVE)
+    message(FATAL_ERROR "MUSCRIPTOR_CPU_VARIANTS and MUSCRIPTOR_NATIVE are exclusive: the variants set their own "
+                        "instruction sets. Turn one of them off.")
+endif()
+
+# x86 instruction sets for ggml-cpu. Normal variable as well as cache (CMP0077),
+# and checked after the fetch. Ignored on ARM, and left to ggml when native.
+if(MUSCRIPTOR_NATIVE)
+    set(MUSCRIPTOR_X86_FEATURES_ON)
+    set(MUSCRIPTOR_X86_FEATURES_OFF)
+elseif(MUSCRIPTOR_CPU_VARIANTS)
+    # None: the variants add their own on top of ggml-cpu's compile flags.
+    set(MUSCRIPTOR_X86_FEATURES_ON)
+    set(MUSCRIPTOR_X86_FEATURES_OFF GGML_SSE42 GGML_AVX GGML_F16C GGML_AVX2 GGML_BMI2 GGML_FMA GGML_AVX_VNNI
+        GGML_AVX512 GGML_AVX512_VBMI GGML_AVX512_VNNI GGML_AVX512_BF16 GGML_AMX_TILE GGML_AMX_INT8 GGML_AMX_BF16)
+else()
+    # Ivy Bridge, the oldest CPU in a Mac that boots macOS 11. With native off,
+    # ggml would otherwise enable AVX2, BMI2 and FMA too.
+    set(MUSCRIPTOR_X86_FEATURES_ON GGML_SSE42 GGML_AVX GGML_F16C)
+    set(MUSCRIPTOR_X86_FEATURES_OFF GGML_AVX2 GGML_BMI2 GGML_FMA)
+endif()
+
+foreach(MUSCRIPTOR_X86_FEATURE ${MUSCRIPTOR_X86_FEATURES_ON})
     set(${MUSCRIPTOR_X86_FEATURE} ON CACHE BOOL "" FORCE)
     set(${MUSCRIPTOR_X86_FEATURE} ON)
 endforeach()
 
-foreach(MUSCRIPTOR_X86_FEATURE GGML_AVX2 GGML_BMI2 GGML_FMA)
+foreach(MUSCRIPTOR_X86_FEATURE ${MUSCRIPTOR_X86_FEATURES_OFF})
     set(${MUSCRIPTOR_X86_FEATURE} OFF CACHE BOOL "" FORCE)
     set(${MUSCRIPTOR_X86_FEATURE} OFF)
 endforeach()
@@ -159,7 +182,7 @@ set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(ggml
-    GIT_REPOSITORY https://github.com/ggml-org/ggml.git
+    GIT_REPOSITORY https://github.com/DamRsn/ggml.git
     GIT_TAG        ${MUSCRIPTOR_GGML_COMMIT}
     GIT_SHALLOW    FALSE
 )
@@ -216,13 +239,14 @@ foreach(MUSCRIPTOR_OMP_TARGET ggml-base ggml-cpu)
 endforeach()
 
 # And for the x86 instruction set, read from the compile line. No match on ARM.
-if(TARGET ggml-cpu)
+# The CPU variants check their own (cmake/ggml_cpu_variants.cmake).
+if(TARGET ggml-cpu AND NOT MUSCRIPTOR_CPU_VARIANTS AND NOT MUSCRIPTOR_NATIVE)
     get_target_property(MUSCRIPTOR_CPU_FLAGS ggml-cpu COMPILE_OPTIONS)
 
-    if(MUSCRIPTOR_CPU_FLAGS MATCHES "-mavx2|-mfma|-mbmi2")
+    if(MUSCRIPTOR_CPU_FLAGS MATCHES "-mavx2|-mfma|-mbmi2|-mavx512|/arch:AVX2|/arch:AVX512")
         message(FATAL_ERROR
             "ggml-cpu compiles with ${MUSCRIPTOR_CPU_FLAGS}. The x86_64 build targets Ivy Bridge, the "
-            "oldest CPU in a Mac that boots macOS 11, and AVX2, BMI2 and FMA all fault there.")
+            "oldest CPU in a Mac that boots macOS 11, and AVX2, BMI2, FMA and AVX-512 all fault there.")
     endif()
 endif()
 
@@ -287,6 +311,8 @@ add_library(muscriptor_ggml STATIC
     src/log.cpp
     src/note_assembler.cpp
     src/open_note_tracker.cpp
+    src/resume_point.cpp
+    src/silence_gate.cpp
     src/trace.cpp
     src/transcriber.cpp
     src/model.cpp
@@ -361,6 +387,12 @@ set_target_properties(muscriptor_ggml PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # The public headers need C++23 (std::expected); CMAKE_CXX_STANDARD alone does
 # not reach a consumer's targets.
 target_compile_features(muscriptor_ggml PUBLIC cxx_std_23)
+
+# After every library target exists: its baseline check lists their archives.
+if(MUSCRIPTOR_CPU_VARIANTS)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ggml_cpu_variants.cmake)
+    target_compile_definitions(muscriptor_ggml PRIVATE MUSCRIPTOR_CPU_DISPATCH)
+endif()
 
 # --- tests --------------------------------------------------------------
 #

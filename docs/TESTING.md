@@ -103,7 +103,7 @@ first stage that went wrong.
 | `test_tokens_to_notes.cpp` | `[tokens-to-notes]` | The reference's token streams replayed to notes, for every variant |
 | `test_prelude.cpp` | `[prelude]` | Forced prompts; prelude-forced decoding step by step `[slow]` |
 | `test_instrument_conditioning.cpp` | `[instruments]` | Conditioning rows, prefix length and order, forbidden-token mask; conditioned decoding `[slow]` |
-| `test_transcriber.cpp` | `[transcriber]` | The public API: errors, cancellation, streaming, and note lists matching the reference `[slow]` |
+| `test_transcriber.cpp` | `[transcriber]` | The public API: errors, cancellation, streaming, resuming, and note lists matching the reference `[slow]` |
 
 `[pure]` tests need no weights. `[tokens-to-notes]` tests need only
 `notes.json`. Tests also carry narrower tags such as `[layer0]` and `[tracker]`;
@@ -147,7 +147,14 @@ these are skipped too:
 
 `muscriptor_bench` takes the same `--size`, `--device` and `--weight-dtype`
 options ([`PERFORMANCE.md`](PERFORMANCE.md)). Its `--device` also takes `auto`
-or an index from `--list-devices`.
+or an index from `--list-devices`, which checks each device against the
+selected weights and names the first op a device cannot run.
+
+On a build with CPU variants ([`BUILDING.md`](BUILDING.md#cpu-variants)), the
+CPU tests run on the variant the machine selects. To cover all three, run
+`--device cpu` once per variant with `MUSCRIPTOR_CPU_VARIANT` set to
+`x86-64-v3`, `x86-64-v2+f16c` and `x86-64-v2`. `muscriptor_bench --list-devices` prints the variant
+in use.
 
 ### Tiers
 

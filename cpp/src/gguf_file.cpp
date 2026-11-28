@@ -48,7 +48,7 @@ namespace
 
 } // namespace
 
-GgufFile::GgufFile(const std::filesystem::path& inPath, ggml_backend_t inBackend, const UploadObserver& inObserver)
+GgufFile::GgufFile(const std::filesystem::path& inPath)
     : mPath(inPath)
 {
     // Existence is checked separately because gguf_init_from_file answers null
@@ -58,66 +58,70 @@ GgufFile::GgufFile(const std::filesystem::path& inPath, ggml_backend_t inBackend
     std::error_code ec;
 
     if (!std::filesystem::is_regular_file(inPath, ec)) {
-        throw Exception(Error::FileNotFound, msl::format("checkpoint not found: {}", inPath.string()));
+        throw Exception(Error::FileNotFound, msl::format("checkpoint not found: {}", utf8(inPath)));
     }
 
     gguf_init_params params {};
     params.no_alloc = true;
     params.ctx = &mCtx;
 
-    // path::c_str() is wchar_t on Windows, and ggml takes char*. string() is the
-    // narrow encoding ggml's own fopen uses, so the two agree on which file
-    // this is.
-    const std::string path = inPath.string();
-
-    mGguf = gguf_init_from_file(path.c_str(), params);
+    mGguf = gguf_init_from_file(utf8(inPath).c_str(), params);
 
     if (mGguf == nullptr) {
-        throw Exception(Error::InvalidCheckpoint, msl::format("not a readable GGUF file: {}", inPath.string()));
+        throw Exception(Error::InvalidCheckpoint, msl::format("not a readable GGUF file: {}", utf8(inPath)));
+    }
+}
+
+// Delegating: once the metadata constructor has returned, a throwing upload
+// runs the destructor, which frees what is held.
+GgufFile::GgufFile(const std::filesystem::path& inPath, ggml_backend_t inBackend, const UploadObserver& inObserver)
+    : GgufFile(inPath)
+{
+    upload(inBackend, inObserver);
+}
+
+void GgufFile::upload(ggml_backend_t inBackend, const UploadObserver& inObserver)
+{
+    if (mBuffer != nullptr) {
+        throw Exception(Error::Internal, msl::format("{} is already uploaded", utf8(mPath.filename())));
     }
 
-    // A throwing constructor never runs the destructor, so free what is held.
-    try {
-        mBuffer = ggml_backend_alloc_ctx_tensors(mCtx, inBackend);
+    mBuffer = ggml_backend_alloc_ctx_tensors(mCtx, inBackend);
 
-        if (mBuffer == nullptr) {
-            throw Exception(Error::OutOfMemory, msl::format("failed to allocate tensors for: {}", inPath.string()));
-        }
+    if (mBuffer == nullptr) {
+        throw Exception(Error::OutOfMemory, msl::format("failed to allocate tensors for: {}", utf8(mPath)));
+    }
 
-        std::ifstream file(inPath, std::ios::binary);
+    std::ifstream file(mPath, std::ios::binary);
 
-        if (!file) {
-            throw Exception(Error::FileNotFound, msl::format("failed to reopen GGUF file: {}", inPath.string()));
-        }
+    if (!file) {
+        throw Exception(Error::FileNotFound, msl::format("failed to reopen GGUF file: {}", utf8(mPath)));
+    }
 
-        const std::int64_t n_tensors = gguf_get_n_tensors(mGguf);
-        std::size_t bytes_total = 0;
+    const std::int64_t n_tensors = gguf_get_n_tensors(mGguf);
+    std::size_t bytes_total = 0;
 
-        for (std::int64_t i = 0; i < n_tensors; ++i) {
-            bytes_total += ggml_nbytes(ggml_get_tensor(mCtx, gguf_get_tensor_name(mGguf, i)));
-        }
+    for (std::int64_t i = 0; i < n_tensors; ++i) {
+        bytes_total += ggml_nbytes(ggml_get_tensor(mCtx, gguf_get_tensor_name(mGguf, i)));
+    }
 
-        std::size_t bytes_done = 0;
+    std::size_t bytes_done = 0;
+
+    if (inObserver) {
+        inObserver(bytes_done, bytes_total);
+    }
+
+    for (std::int64_t i = 0; i < n_tensors; ++i) {
+        const char* name = gguf_get_tensor_name(mGguf, i);
+        ggml_tensor* tensor = ggml_get_tensor(mCtx, name);
+        const std::size_t offset = gguf_get_data_offset(mGguf) + gguf_get_tensor_offset(mGguf, i);
+        uploadTensorData(file, offset, tensor);
+
+        bytes_done += ggml_nbytes(tensor);
 
         if (inObserver) {
             inObserver(bytes_done, bytes_total);
         }
-
-        for (std::int64_t i = 0; i < n_tensors; ++i) {
-            const char* name = gguf_get_tensor_name(mGguf, i);
-            ggml_tensor* tensor = ggml_get_tensor(mCtx, name);
-            const std::size_t offset = gguf_get_data_offset(mGguf) + gguf_get_tensor_offset(mGguf, i);
-            uploadTensorData(file, offset, tensor);
-
-            bytes_done += ggml_nbytes(tensor);
-
-            if (inObserver) {
-                inObserver(bytes_done, bytes_total);
-            }
-        }
-    } catch (...) {
-        _release();
-        throw;
     }
 }
 
@@ -155,7 +159,7 @@ ggml_tensor* GgufFile::get(const std::string& inName) const
 
     if (tensor == nullptr) {
         throw Exception(Error::InvalidCheckpoint,
-                        msl::format("tensor '{}' not found in {}", inName, mPath.filename().string()));
+                        msl::format("tensor '{}' not found in {}", inName, utf8(mPath.filename())));
     }
 
     return tensor;
@@ -175,7 +179,7 @@ namespace
 
         if (id < 0) {
             throw Exception(Error::InvalidCheckpoint,
-                            msl::format("metadata key '{}' not found in {}", inKey, inPath.filename().string()));
+                            msl::format("metadata key '{}' not found in {}", inKey, utf8(inPath.filename())));
         }
 
         return id;

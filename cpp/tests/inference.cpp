@@ -259,6 +259,9 @@ const Transcription& transcription(const std::string& inVariant)
     auto out = std::make_unique<Transcription>();
     out->options.prelude_forcing = variant.prelude_forcing;
     out->options.instruments = groupsFor(variant);
+    // The reference has neither correction, so parity needs both off.
+    out->options.lead_in.enabled = false;
+    out->options.silence_gate.enabled = false;
 
     out->notes =
         sharedTranscriber().transcribe(fixtureSignal(), out->options, [&](const TranscriptionUpdate& inUpdate) {
@@ -266,6 +269,7 @@ const Transcription& transcription(const std::string& inVariant)
             update.new_notes.assign(inUpdate.new_notes.begin(), inUpdate.new_notes.end());
             update.finalized_through = inUpdate.finalized_through;
             update.progress = inUpdate.progress;
+            update.resume_point = inUpdate.resume_point;
             out->updates.push_back(std::move(update));
             return true;
         });

@@ -2,13 +2,23 @@
 
 #include "muscriptor/model.hpp"
 
+#include "format.hpp"
 #include "instrument_groups.hpp"
+#include "log.hpp"
 #include "note_assembler.hpp"
 #include "open_note_tracker.hpp"
+#include "resume_point.hpp"
+#include "silence_gate.hpp"
 #include "vocabulary.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <exception>
+#include <iterator>
 #include <new>
+#include <optional>
+#include <string>
+#include <string_view>
 
 namespace msl
 {
@@ -34,6 +44,9 @@ namespace
         return 1 + Transcriber::SEGMENT_SAMPLES / inHopLength;
     }
 
+    /** The KV positions `load` allocates. The hparams are checked against these constants after loading. */
+    constexpr int CHUNK_CONTEXT = requiredContext(melFramesPerChunk(Transcriber::SAMPLE_RATE / Vocabulary::FRAME_RATE));
+
     /** The selection, with duplicates removed but the caller's order kept. */
     std::vector<InstrumentGroup> uniqueInstruments(std::span<const InstrumentGroup> inGroups)
     {
@@ -46,6 +59,64 @@ namespace
         }
 
         return unique;
+    }
+
+    constexpr int FRAME_SAMPLES = Transcriber::SAMPLE_RATE / Vocabulary::FRAME_RATE;
+    constexpr int SEGMENT_FRAMES = Transcriber::SEGMENT_SAMPLES / FRAME_SAMPLES;
+
+    /**
+     * @return A decoded onset as reported: clamped to the start of the signal
+     *         if decoded just before it, nothing if earlier.
+     */
+    std::optional<double> signalOnset(double inOnset)
+    {
+        if (inOnset < -ONSET_LEAD) {
+            return std::nullopt;
+        }
+
+        return std::max(inOnset, 0.0);
+    }
+
+    /** @return The lead-in in whole frames; 0 when it is off. */
+    int leadInFrames(const LeadInOptions& inLeadIn)
+    {
+        return inLeadIn.enabled ? static_cast<int>(std::lround(inLeadIn.duration * Vocabulary::FRAME_RATE)) : 0;
+    }
+
+    CorrectionSettings correctionSettings(const TranscribeOptions& inOptions)
+    {
+        CorrectionSettings settings;
+        settings.lead_in_frames = leadInFrames(inOptions.lead_in);
+
+        if (inOptions.silence_gate.enabled) {
+            settings.silence_gate = true;
+            settings.gate_threshold = inOptions.silence_gate.threshold_dbfs;
+            settings.gate_min_duration = inOptions.silence_gate.min_duration;
+            settings.gate_release = inOptions.silence_gate.release;
+        }
+
+        return settings;
+    }
+
+    /** Throws `Error::InvalidArgument` for a lead-in or gate setting out of range. */
+    void validateCorrections(const TranscribeOptions& inOptions)
+    {
+        const LeadInOptions& lead_in = inOptions.lead_in;
+
+        if (lead_in.enabled && !(lead_in.duration >= 0.0 && lead_in.duration <= Transcriber::SEGMENT_DURATION)) {
+            throw Exception(
+                Error::InvalidArgument,
+                msl::format("lead-in of {} s is outside 0 to {} s", lead_in.duration, Transcriber::SEGMENT_DURATION));
+        }
+
+        const SilenceGateOptions& gate = inOptions.silence_gate;
+
+        if (gate.enabled
+            && !(std::isfinite(gate.threshold_dbfs) && std::isfinite(gate.min_duration) && gate.min_duration >= 0.0
+                 && std::isfinite(gate.release) && gate.release >= 0.0)) {
+            throw Exception(Error::InvalidArgument,
+                            "silence gate needs a finite threshold and a finite, non-negative duration and release");
+        }
     }
 
     /** Installs a cancel predicate on a model for one call, and removes it on every exit. */
@@ -90,14 +161,46 @@ public:
 
 private:
     /**
-     * Configure the model from `inOptions`. Returns false on a bad selection,
-     * having touched nothing -- the model is left as the previous call
-     * configured it, and the next call reconfigures it from scratch anyway.
+     * Configure the model from `inOptions`. Throws `Error::InvalidArgument` on
+     * a bad selection, having touched nothing -- the model is left as the
+     * previous call configured it, and the next call reconfigures it from
+     * scratch anyway.
      */
-    bool _configure(const TranscribeOptions& inOptions);
+    void _configure(const TranscribeOptions& inOptions);
 
-    /** One chunk's samples, zero-padded to a full segment. */
+    /**
+     * Run the model on chunk `inChunk`, after its boundary has been fed, and
+     * feed what it decodes.
+     */
+    void _decodeChunk(std::span<const float> inSamples, const TranscribeOptions& inOptions, int inChunk);
+
+    /** One chunk of the lead-in followed by the signal, zero-padded to a full segment. */
     void _fillChunk(std::span<const float> inSamples, int inIndex);
+
+    /** @return Where chunk `inChunk` starts, in seconds into the signal: the lead-in puts it that much earlier. */
+    double _seekTime(int inChunk) const;
+
+    /** @return Decoded notes clamped to the start of the signal, then gated, and sorted. */
+    std::vector<Note> _release(const std::vector<Note>& inNotes) const;
+
+    /**
+     * @return `finalized_through` after the chunk ending at `inTime`: that, or
+     *         less if the gate may still cut a note not reported yet.
+     */
+    double _finalizedThrough(double inTime, int inChunk) const;
+
+    /**
+     * Rebuild the decode state `inResumePoint` describes, after `_configure`.
+     * @return The chunk to continue from. Throws `Error::InvalidResumePoint`
+     *         if the point does not fit this call.
+     */
+    int _restore(std::string_view inResumePoint,
+                 std::size_t inNSamples,
+                 const TranscribeOptions& inOptions,
+                 int inNChunks);
+
+    /** The resume point for right after chunk `inDecoded - 1`. */
+    std::string _resumePoint(std::size_t inNSamples, const TranscribeOptions& inOptions, int inDecoded) const;
 
     Model mModel;
     int mMelFrames;
@@ -106,18 +209,25 @@ private:
     NoteAssembler mAssembler;
     std::vector<float> mChunk;
     std::vector<InstrumentGroup> mInstruments;
+
+    CorrectionSettings mCorrections;
+    SilenceGate mGate;
 };
 
-bool Transcriber::Impl::_configure(const TranscribeOptions& inOptions)
+void Transcriber::Impl::_configure(const TranscribeOptions& inOptions)
 {
+    validateCorrections(inOptions);
+
     mInstruments = uniqueInstruments(inOptions.instruments);
 
     for (const InstrumentGroup group: mInstruments) {
         if (instrumentName(group).empty()) {
-            return false;
+            throw Exception(Error::InvalidArgument,
+                            msl::format("instrument group {} is not a named group", static_cast<int>(group)));
         }
     }
 
+    mCorrections = correctionSettings(inOptions);
     mModel.setNumThreads(inOptions.n_threads);
     mModel.setInstrumentRows(InstrumentGroups::conditioningRows(mInstruments));
 
@@ -129,17 +239,141 @@ bool Transcriber::Impl::_configure(const TranscribeOptions& inOptions)
     } else {
         mModel.setForbiddenTokens(InstrumentGroups::forbiddenTokenIds(mInstruments));
     }
+}
 
-    return true;
+int Transcriber::Impl::_restore(std::string_view inResumePoint,
+                                std::size_t inNSamples,
+                                const TranscribeOptions& inOptions,
+                                int inNChunks)
+{
+    std::optional<ResumeState> state = parseResumeState(inResumePoint);
+
+    if (!state) {
+        throw Exception(Error::InvalidResumePoint, "malformed resume point");
+    }
+
+    if (state->n_samples != inNSamples || state->prelude_forcing != inOptions.prelude_forcing
+        || state->instruments != mInstruments || state->corrections != mCorrections || state->decoded > inNChunks) {
+        throw Exception(Error::InvalidResumePoint,
+                        "resume point made for another signal, selection, prelude, lead-in or silence gate setting");
+    }
+
+    const int last = state->decoded - 1;
+
+    // Replayed through the same actions decoding produced, so the assembler
+    // ends up holding exactly what it held then.
+    for (const TrackedNote& tracked: state->withheld) {
+        const NoteKey& key = tracked.key;
+
+        if (tracked.drum_hit) {
+            mAssembler.apply(std::vector {NoteAction {NoteActionKind::DrumHit, 0, key.pitch, tracked.note.onset}},
+                             last);
+        } else {
+            mAssembler.apply(
+                std::vector {NoteAction {NoteActionKind::Start, key.program, key.pitch, tracked.note.onset},
+                             NoteAction {NoteActionKind::End, key.program, key.pitch, tracked.note.offset}},
+                last);
+        }
+    }
+
+    for (const OpenNoteTracker::OpenNote& note: state->open) {
+        mAssembler.apply(std::vector {NoteAction {NoteActionKind::Start, note.key.program, note.key.pitch, note.onset}},
+                         last);
+    }
+
+    mTracker.restore(std::move(state->open), _seekTime(last), state->in_prologue);
+
+    return state->decoded;
+}
+
+std::string
+    Transcriber::Impl::_resumePoint(std::size_t inNSamples, const TranscribeOptions& inOptions, int inDecoded) const
+{
+    ResumeState state;
+    state.n_samples = inNSamples;
+    state.prelude_forcing = inOptions.prelude_forcing;
+    state.instruments = mInstruments;
+    state.corrections = mCorrections;
+    state.decoded = inDecoded;
+    state.in_prologue = mTracker.inPrologue();
+    state.open = mTracker.openNotes();
+
+    // Earlier chunks' notes have all been reported, and nothing later depends on them.
+    std::copy_if(mAssembler.closedNotes().begin(),
+                 mAssembler.closedNotes().end(),
+                 std::back_inserter(state.withheld),
+                 [inDecoded](const TrackedNote& n) { return n.chunk_index == inDecoded - 1; });
+
+    return serializeResumeState(state);
 }
 
 void Transcriber::Impl::_fillChunk(std::span<const float> inSamples, int inIndex)
 {
     mChunk.assign(static_cast<std::size_t>(SEGMENT_SAMPLES), 0.0f);
 
-    const std::size_t start = static_cast<std::size_t>(inIndex) * SEGMENT_SAMPLES;
-    const std::size_t available = std::min<std::size_t>(SEGMENT_SAMPLES, inSamples.size() - start);
-    std::copy_n(inSamples.begin() + static_cast<std::ptrdiff_t>(start), available, mChunk.begin());
+    // Positions in the lead-in followed by the signal.
+    const std::size_t lead_in = static_cast<std::size_t>(mCorrections.lead_in_frames) * FRAME_SAMPLES;
+    const std::size_t chunk_start = static_cast<std::size_t>(inIndex) * SEGMENT_SAMPLES;
+    const std::size_t chunk_end = chunk_start + SEGMENT_SAMPLES;
+    const std::size_t from = std::max(chunk_start, lead_in);
+    const std::size_t to = std::min(chunk_end, lead_in + inSamples.size());
+
+    if (from < to) {
+        std::copy(inSamples.begin() + static_cast<std::ptrdiff_t>(from - lead_in),
+                  inSamples.begin() + static_cast<std::ptrdiff_t>(to - lead_in),
+                  mChunk.begin() + static_cast<std::ptrdiff_t>(from - chunk_start));
+    }
+}
+
+double Transcriber::Impl::_seekTime(int inChunk) const
+{
+    return static_cast<double>(inChunk * SEGMENT_FRAMES - mCorrections.lead_in_frames) / Vocabulary::FRAME_RATE;
+}
+
+std::vector<Note> Transcriber::Impl::_release(const std::vector<Note>& inNotes) const
+{
+    std::vector<Note> released;
+
+    for (Note note: inNotes) {
+        const std::optional<double> onset = signalOnset(note.onset);
+
+        if (!onset) {
+            continue;
+        }
+
+        if (*onset != note.onset) {
+            note.onset = *onset;
+            note.offset = std::max(note.offset, *onset + MINIMUM_NOTE_DURATION_SECONDS);
+        }
+
+        if (std::optional<Note> gated = mGate.apply(note)) {
+            released.push_back(*gated);
+        }
+    }
+
+    sortNotes(released);
+    return released;
+}
+
+double Transcriber::Impl::_finalizedThrough(double inTime, int inChunk) const
+{
+    double horizon = inTime;
+
+    for (const OpenNoteTracker::OpenNote& open: mTracker.openNotes()) {
+        if (const std::optional<double> onset = signalOnset(open.onset)) {
+            horizon = std::min(horizon, mGate.cutPoint(*onset));
+        }
+    }
+
+    for (const TrackedNote& tracked: mAssembler.closedNotes()) {
+        const std::optional<double> onset = signalOnset(tracked.note.onset);
+
+        if (tracked.chunk_index == inChunk && onset) {
+            horizon = std::min(horizon, mGate.cutPoint(*onset));
+        }
+    }
+
+    return std::max(horizon, 0.0);
 }
 
 std::expected<std::vector<Note>, Error> Transcriber::Impl::transcribe(std::span<const float> inSamples,
@@ -151,31 +385,29 @@ std::expected<std::vector<Note>, Error> Transcriber::Impl::transcribe(std::span<
     mTracker.reset();
     mAssembler.reset();
 
-    if (!_configure(inOptions)) {
-        return std::unexpected(Error::InvalidArgument);
+    _configure(inOptions);
+
+    mGate = inOptions.silence_gate.enabled ? SilenceGate(inSamples, inOptions.silence_gate) : SilenceGate();
+
+    const int n_chunks = Transcriber::chunkCount(inSamples.size(), inOptions);
+    int first_chunk = 0;
+
+    if (!inOptions.resume_from.empty()) {
+        first_chunk = _restore(inOptions.resume_from, inSamples.size(), inOptions, n_chunks);
     }
 
     const ScopedCancel scoped_cancel(mModel, inOptions.should_cancel);
-    const int n_chunks = Transcriber::chunkCount(inSamples.size());
 
-    for (int chunk = 0; chunk < n_chunks; ++chunk) {
+    for (int chunk = first_chunk; chunk < n_chunks; ++chunk) {
         if (inOptions.should_cancel && inOptions.should_cancel()) {
             return std::unexpected(Error::Cancelled);
         }
 
-        _fillChunk(inSamples, chunk);
-
-        // The tail is zero-padded and the padding is *not* masked away: the
-        // conditioner is handed a full segment, so the model sees the trailing
-        // silence as audio. That is what the reference does, and "improving" it
-        // would change every note near the end of a signal.
-        const std::vector<float> conditioning = mModel.encodeAudio(mChunk);
-
         ChunkBoundary boundary;
-        boundary.seek_time = chunk * SEGMENT_DURATION;
+        boundary.seek_time = _seekTime(chunk);
 
         if (chunk + 1 < n_chunks) {
-            boundary.next_seek_time = (chunk + 1) * SEGMENT_DURATION;
+            boundary.next_seek_time = _seekTime(chunk + 1);
         }
 
         // Feed the boundary before reading open keys: it settles a previous
@@ -183,46 +415,26 @@ std::expected<std::vector<Note>, Error> Transcriber::Impl::transcribe(std::span<
         // decoder's own view.
         mAssembler.apply(mTracker.feed(boundary), chunk);
 
-        std::vector<std::int32_t> prompt;
-
-        if (chunk > 0 && inOptions.prelude_forcing) {
-            prompt = Vocabulary::tieSectionTokenIds(mTracker.openKeys());
-        }
-
-        // Clamped rather than allowed to overflow. A pathological prologue eats
-        // into the generation budget, which is the right trade: the reference
-        // treats running out without an EOS as a warning, not a failure.
-        const int prefix = mMelFrames + 1 + static_cast<int>(mModel.instrumentRows().size());
-        const int budget = mModel.contextSize() - prefix - 1;
-
-        if (budget <= static_cast<int>(prompt.size())) {
-            return std::unexpected(Error::ContextOverflow);
-        }
-
-        const int max_tokens = std::min(Transcriber::MAX_TOKENS_PER_CHUNK, budget);
-
-        const std::vector<std::int32_t> tokens =
-            mModel.generate(conditioning, mMelFrames, max_tokens, Vocabulary::EOS_ID, prompt);
-
-        for (const std::int32_t token: tokens) {
-            if (token == Vocabulary::EOS_ID) {
-                break;
-            }
-
-            mAssembler.apply(mTracker.feed(token), chunk);
+        if (mGate.covers(boundary.seek_time, boundary.seek_time + SEGMENT_DURATION)) {
+            // Decoded as an empty tie section, which closes every open note,
+            // instead of letting the model carry them on through the silence.
+            mAssembler.apply(mTracker.feed(Vocabulary::TIE_FIRST), chunk);
+        } else {
+            _decodeChunk(inSamples, inOptions, chunk);
         }
 
         if (inCallback) {
             // One chunk late: a note is only final once the following chunk has
             // decoded, so releasing it now would mean correcting it later.
-            const std::vector<Note> ready = chunk > 0 ? mAssembler.closedIn(chunk - 1) : std::vector<Note> {};
+            const std::vector<Note> ready = chunk > 0 ? _release(mAssembler.closedIn(chunk - 1)) : std::vector<Note> {};
 
             TranscriptionUpdate update;
             update.new_notes = ready;
             // Chunks 0 through chunk-1 have been released, and each of them
             // closed only notes ending inside its own window.
-            update.finalized_through = chunk * SEGMENT_DURATION;
+            update.finalized_through = _finalizedThrough(boundary.seek_time, chunk);
             update.progress = static_cast<float>(chunk + 1) / static_cast<float>(n_chunks);
+            update.resume_point = _resumePoint(inSamples.size(), inOptions, chunk + 1);
 
             if (!inCallback(update)) {
                 return std::unexpected(Error::Cancelled);
@@ -237,14 +449,14 @@ std::expected<std::vector<Note>, Error> Transcriber::Impl::transcribe(std::span<
             // The withheld tail. Notes finish() closes were open throughout, so
             // nothing can have opened on their channel to trim an earlier chunk's --
             // this call cannot invalidate anything already reported.
-            const std::vector<Note> tail = mAssembler.closedIn(n_chunks - 1);
+            const std::vector<Note> tail = _release(mAssembler.closedIn(n_chunks - 1));
 
             TranscriptionUpdate update;
             update.new_notes = tail;
             // An under-claim: the last chunk has no window past it, so a note
             // there may end fractionally later. Claiming less than is known
             // costs a host nothing; claiming more would cost it a note.
-            update.finalized_through = n_chunks * SEGMENT_DURATION;
+            update.finalized_through = std::max(_seekTime(n_chunks), 0.0);
             update.progress = 1.0f;
 
             if (!inCallback(update)) {
@@ -253,21 +465,106 @@ std::expected<std::vector<Note>, Error> Transcriber::Impl::transcribe(std::span<
         }
     }
 
-    return mAssembler.finalize();
+    return _release(mAssembler.finalize());
+}
+
+void Transcriber::Impl::_decodeChunk(std::span<const float> inSamples, const TranscribeOptions& inOptions, int inChunk)
+{
+    _fillChunk(inSamples, inChunk);
+
+    // The tail is zero-padded and the padding is *not* masked away: the
+    // conditioner is handed a full segment, so the model sees the trailing
+    // silence as audio. That is what the reference does.
+    const std::vector<float> conditioning = mModel.encodeAudio(mChunk);
+
+    std::vector<std::int32_t> prompt;
+
+    if (inChunk > 0 && inOptions.prelude_forcing) {
+        prompt = Vocabulary::tieSectionTokenIds(mTracker.openKeys());
+    }
+
+    // Clamped rather than allowed to overflow. A pathological prologue eats
+    // into the generation budget, which is the right trade: the reference
+    // treats running out without an EOS as a warning, not a failure.
+    const int prefix = mMelFrames + 1 + static_cast<int>(mModel.instrumentRows().size());
+    const int budget = mModel.contextSize() - prefix - 1;
+
+    if (budget <= static_cast<int>(prompt.size())) {
+        throw Exception(
+            Error::ContextOverflow,
+            msl::format("chunk {}: a {}-token prompt leaves no room after a {}-row prefix in a {}-position context",
+                        inChunk,
+                        prompt.size(),
+                        prefix,
+                        mModel.contextSize()));
+    }
+
+    const int max_tokens = std::min(Transcriber::MAX_TOKENS_PER_CHUNK, budget);
+
+    const std::vector<std::int32_t> tokens =
+        mModel.generate(conditioning, mMelFrames, max_tokens, Vocabulary::EOS_ID, prompt);
+
+    for (const std::int32_t token: tokens) {
+        if (token == Vocabulary::EOS_ID) {
+            break;
+        }
+
+        mAssembler.apply(mTracker.feed(token), inChunk);
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Transcriber
 // ---------------------------------------------------------------------------
 
+namespace
+{
+
+    /**
+     * @return The error a caught exception carries, after logging what it says:
+     *         the returned code alone does not say why `inCall` failed.
+     */
+    Error caught(std::string_view inCall, const std::exception_ptr& inException)
+    {
+        Error error = Error::Internal;
+        std::string reason;
+
+        try {
+            std::rethrow_exception(inException);
+        } catch (const Exception& e) {
+            error = e.error();
+            reason = e.what();
+        } catch (const std::bad_alloc& e) {
+            error = Error::OutOfMemory;
+            reason = e.what();
+        } catch (const std::exception& e) {
+            reason = e.what();
+        } catch (...) {
+            reason = "unknown exception";
+        }
+
+        if (error != Error::Cancelled) {
+            logMessage(LogLevel::Error, msl::format("{} failed ({}): {}", inCall, describe(error), reason));
+        }
+
+        return error;
+    }
+
+} // namespace
+
 Transcriber::Transcriber() = default;
 Transcriber::~Transcriber() = default;
 Transcriber::Transcriber(Transcriber&&) noexcept = default;
 Transcriber& Transcriber::operator=(Transcriber&&) noexcept = default;
 
-int Transcriber::chunkCount(std::size_t inNSamples)
+int Transcriber::chunkCount(std::size_t inNSamples, const TranscribeOptions& inOptions)
 {
-    return static_cast<int>((inNSamples + SEGMENT_SAMPLES - 1) / SEGMENT_SAMPLES);
+    if (inNSamples == 0) {
+        return 0;
+    }
+
+    const std::size_t padded = inNSamples + static_cast<std::size_t>(leadInFrames(inOptions.lead_in)) * FRAME_SAMPLES;
+    return static_cast<int>((padded + SEGMENT_SAMPLES - 1) / SEGMENT_SAMPLES);
 }
 
 std::expected<Transcriber, Error> Transcriber::load(const std::filesystem::path& inGgufPath, LoadOptions inOptions)
@@ -277,8 +574,7 @@ std::expected<Transcriber, Error> Transcriber::load(const std::filesystem::path&
         options.device = inOptions.device;
         options.should_cancel = std::move(inOptions.should_cancel);
         options.on_progress = std::move(inOptions.on_progress);
-        // The hparams are checked against these constants below.
-        options.n_ctx = requiredContext(melFramesPerChunk(SAMPLE_RATE / Vocabulary::FRAME_RATE));
+        options.n_ctx = CHUNK_CONTEXT;
 
         Model model = Model::load(inGgufPath, options);
         const Hparams& hp = model.hparams();
@@ -287,18 +583,29 @@ std::expected<Transcriber, Error> Transcriber::load(const std::filesystem::path&
         // segment length and into the decode state machine's tick arithmetic.
         if (hp.sample_rate != SAMPLE_RATE || hp.frame_rate != Vocabulary::FRAME_RATE
             || hp.hop_length != SAMPLE_RATE / Vocabulary::FRAME_RATE) {
-            return std::unexpected(Error::UnsupportedArch);
+            throw Exception(
+                Error::UnsupportedArch,
+                msl::format("audio framing {} Hz, {} frames/s, hop {}", hp.sample_rate, hp.frame_rate, hp.hop_length));
         }
 
         Transcriber transcriber;
         transcriber.mImpl = std::make_unique<Impl>(std::move(model));
         return transcriber;
-    } catch (const Exception& e) {
-        return std::unexpected(e.error());
-    } catch (const std::bad_alloc&) {
-        return std::unexpected(Error::OutOfMemory);
-    } catch (const std::exception&) {
-        return std::unexpected(Error::Internal);
+    } catch (...) {
+        return std::unexpected(caught("load", std::current_exception()));
+    }
+}
+
+std::expected<std::vector<std::optional<DeviceSupport>>, Error>
+    Transcriber::checkDevices(const std::filesystem::path& inGgufPath, std::optional<std::size_t> inDevice)
+{
+    try {
+        ModelOptions options;
+        options.device = inDevice;
+        options.n_ctx = CHUNK_CONTEXT;
+        return Model::checkDevices(inGgufPath, options);
+    } catch (...) {
+        return std::unexpected(caught("checkDevices", std::current_exception()));
     }
 }
 
@@ -313,12 +620,8 @@ std::expected<std::vector<Note>, Error> Transcriber::transcribe(std::span<const 
 {
     try {
         return mImpl->transcribe(inSamples, inOptions, inCallback);
-    } catch (const Exception& e) {
-        return std::unexpected(e.error());
-    } catch (const std::bad_alloc&) {
-        return std::unexpected(Error::OutOfMemory);
-    } catch (const std::exception&) {
-        return std::unexpected(Error::Internal);
+    } catch (...) {
+        return std::unexpected(caught("transcribe", std::current_exception()));
     }
 }
 

@@ -15,8 +15,9 @@ enum class Error {
     // A muscriptor GGUF whose `muscriptor.format_version` this build does not read.
     UnsupportedCheckpointVersion,
     OutOfMemory,
-    // The device `LoadOptions::device` names does not exist or failed to
-    // initialise.
+    // The device `LoadOptions::device` names does not exist, cannot run the
+    // checkpoint or failed to initialise; or, under Auto, not even the CPU can
+    // run it.
     DeviceUnavailable,
     // A chunk's conditioning prefix plus its teacher-forced prologue does not
     // fit in the KV cache. Generation itself is clamped rather than overflowing.
@@ -29,6 +30,12 @@ enum class Error {
     InvalidArgument,
     // A bug in the library, not a problem with the input.
     Internal,
+    // `TranscribeOptions::resume_from` is malformed, or was made for another
+    // signal, instrument selection or prelude setting.
+    InvalidResumePoint,
+    // The CPU lacks the instruction set of every CPU-backend variant this build
+    // has, or of the one `MUSCRIPTOR_CPU_VARIANT` names (`cpuVariant`).
+    UnsupportedCpu,
 };
 
 /** @return A short, stable description of `inError`, for logs. */
