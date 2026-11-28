@@ -155,8 +155,8 @@ Three ways to build `ggml-cpu` for x86-64:
 
 - **Native** (`MUSCRIPTOR_NATIVE`). ggml picks the instruction sets of the
   build machine. For local benchmarking only.
-- **CPU variants** (`MUSCRIPTOR_CPU_VARIANTS`). For shipped Windows and
-  macOS Intel builds.
+- **CPU variants** (`MUSCRIPTOR_CPU_VARIANTS`). For shipped Windows, Linux
+  and macOS Intel builds.
 - **Fixed baseline**, with both off. For a shipped x86-64 build without the
   LLVM tools the variants need.
 
@@ -206,7 +206,7 @@ How it fits together:
   .\cpp\build-windows-x64\bench\muscriptor_bench.exe --list-devices
   ```
 
-It is built with clang-cl on Windows and Clang on macOS, and needs
+It is built with clang-cl on Windows and Clang on macOS and Linux, and needs
 `llvm-objcopy`, `llvm-nm`, `llvm-objdump` and `llvm-ar`, which configuring
 looks for next to the compiler and on the `PATH` (`MUSCRIPTOR_LLVM_OBJCOPY`
 points it at another toolchain). The option is for x86-64 only and excludes
@@ -278,9 +278,9 @@ compile flags; ggml would otherwise enable all six when native tuning is off.
   creation and only when the environment does not already set it, so a host
   can choose its own filter by setting it before the first device enumeration.
 - **The ggml registry.** ggml's global backend registry initialises Vulkan the
-  first time it is used. On Windows, without `vulkan-1.dll`, that raises a
-  delay-load exception that its C++ `catch` does not handle. The library never
-  touches the registry, and a host on Windows must not either:
+  first time it is used. Without the loader, that raises an unhandled
+  delay-load exception on Windows and aborts on Linux. The library never
+  touches the registry, and a host on Windows or Linux must not either:
   `availableDevices()` enumerates through the Vulkan backend's own registry,
   behind the same loader check.
 - **Device list.** ggml enumerates Vulkan devices once per process, so a GPU

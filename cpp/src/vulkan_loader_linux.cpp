@@ -7,6 +7,9 @@
 
 #include <vulkan/vulkan.h>
 
+#include <cstdio>
+#include <cstdlib>
+
 #include <dlfcn.h>
 
 namespace
@@ -51,6 +54,23 @@ const Loader& loader()
     return instance;
 }
 
+/**
+ * The loader for a forwarder. Aborts with a message when it is unavailable,
+ * which only a caller that skipped `vulkanLoaderAvailable()` can reach (e.g.
+ * ggml's global backend registry), rather than jumping to a null pointer.
+ */
+const Loader& checkedLoader()
+{
+    const Loader& result = loader();
+
+    if (!result.available) {
+        std::fputs("muscriptor: Vulkan called without libvulkan.so.1\n", stderr);
+        std::abort();
+    }
+
+    return result;
+}
+
 } // namespace
 
 namespace msl
@@ -63,23 +83,22 @@ bool vulkanLoaderAvailable()
 
 } // namespace msl
 
-// Only reached once vulkanLoaderAvailable() returned true.
 extern "C" {
 
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance inInstance, const char* inName)
 {
-    return loader().get_instance_proc_addr(inInstance, inName);
+    return checkedLoader().get_instance_proc_addr(inInstance, inName);
 }
 
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice inDevice, const char* inName)
 {
-    return loader().get_device_proc_addr(inDevice, inName);
+    return checkedLoader().get_device_proc_addr(inDevice, inName);
 }
 
 VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFeatures2(VkPhysicalDevice inPhysicalDevice,
                                                         VkPhysicalDeviceFeatures2* outFeatures)
 {
-    loader().get_physical_device_features2(inPhysicalDevice, outFeatures);
+    checkedLoader().get_physical_device_features2(inPhysicalDevice, outFeatures);
 }
 
 VKAPI_ATTR void VKAPI_CALL vkCmdCopyBuffer(VkCommandBuffer inCommandBuffer,
@@ -88,7 +107,7 @@ VKAPI_ATTR void VKAPI_CALL vkCmdCopyBuffer(VkCommandBuffer inCommandBuffer,
                                            uint32_t inRegionCount,
                                            const VkBufferCopy* inRegions)
 {
-    loader().cmd_copy_buffer(inCommandBuffer, inSrcBuffer, inDstBuffer, inRegionCount, inRegions);
+    checkedLoader().cmd_copy_buffer(inCommandBuffer, inSrcBuffer, inDstBuffer, inRegionCount, inRegions);
 }
 
 } // extern "C"
