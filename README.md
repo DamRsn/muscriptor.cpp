@@ -15,10 +15,10 @@ and reproduces its token streams and note lists.
 
 ## Platforms
 
-- **Tested:** macOS on Apple Silicon (CPU and Metal), Windows (CPU and Vulkan).
+- **Tested:** macOS on Apple Silicon (CPU and Metal), Windows (CPU and
+  Vulkan), Linux x64 (CPU and Vulkan).
 - **Untested:** macOS on Intel. It builds with the `macos-x86_64` preset and
   should work.
-- **Linux:** support is coming.
 
 ## Quick start
 

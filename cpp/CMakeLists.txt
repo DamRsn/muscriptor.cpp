@@ -379,6 +379,7 @@ if(MUSCRIPTOR_VULKAN)
         list(FILTER MUSCRIPTOR_VK_INTERFACE_LIBS EXCLUDE REGEX "Vulkan::Vulkan")
         set_target_properties(ggml-vulkan PROPERTIES INTERFACE_LINK_LIBRARIES "${MUSCRIPTOR_VK_INTERFACE_LIBS}")
         target_link_libraries(ggml-vulkan INTERFACE muscriptor_vulkan_loader)
+        target_compile_definitions(muscriptor_ggml PRIVATE MUSCRIPTOR_VULKAN_RUNTIME_LOADER)
     endif()
 endif()
 

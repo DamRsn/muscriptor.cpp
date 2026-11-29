@@ -34,7 +34,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#elif defined(__linux__)
+#elif defined(MUSCRIPTOR_VULKAN_RUNTIME_LOADER)
 #include "vulkan_loader_linux.hpp"
 #endif
 #endif
@@ -56,7 +56,7 @@ namespace
     {
 #if defined(_WIN32)
         return LoadLibraryW(L"vulkan-1.dll") != nullptr;
-#elif defined(__linux__)
+#elif defined(MUSCRIPTOR_VULKAN_RUNTIME_LOADER)
         return vulkanLoaderAvailable();
 #else
         return true;

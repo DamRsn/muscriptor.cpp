@@ -30,13 +30,8 @@ endif()
 # --- tools --------------------------------------------------------------
 
 get_filename_component(MUSCRIPTOR_COMPILER_DIR ${CMAKE_CXX_COMPILER} DIRECTORY)
-# Debian and Ubuntu put only versioned links (clang++-20) in /usr/bin, and the
-# unversioned llvm-objcopy next to their target in /usr/lib/llvm-<N>/bin.
-get_filename_component(MUSCRIPTOR_COMPILER_REAL_DIR ${CMAKE_CXX_COMPILER} REALPATH)
-get_filename_component(MUSCRIPTOR_COMPILER_REAL_DIR ${MUSCRIPTOR_COMPILER_REAL_DIR} DIRECTORY)
 find_program(MUSCRIPTOR_LLVM_OBJCOPY llvm-objcopy
-    HINTS ${MUSCRIPTOR_COMPILER_DIR} ${MUSCRIPTOR_COMPILER_REAL_DIR} /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin
-          "$ENV{ProgramFiles}/LLVM/bin")
+    HINTS ${MUSCRIPTOR_COMPILER_DIR} /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin "$ENV{ProgramFiles}/LLVM/bin")
 
 if(NOT MUSCRIPTOR_LLVM_OBJCOPY)
     message(FATAL_ERROR

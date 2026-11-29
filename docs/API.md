@@ -343,8 +343,9 @@ those bypass the sink.
   end.
 - Memory is the weights plus a float32 KV cache
   ([`PERFORMANCE.md`](PERFORMANCE.md#memory)).
-- On Windows, do not call ggml's global backend registry (`ggml_backend_dev_*`,
-  `ggml_backend_reg_*`) from the host. On a machine without Vulkan it faults
+- On Windows and Linux, do not call ggml's global backend registry
+  (`ggml_backend_dev_*`, `ggml_backend_reg_*`) from the host. On a machine
+  without the Vulkan loader it faults on Windows and aborts on Linux
   ([`BUILDING.md`](BUILDING.md#vulkan)).
 
 ## `msl::Model`
