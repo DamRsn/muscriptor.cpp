@@ -209,7 +209,8 @@ set_property(TARGET ggml-cpu PROPERTY EXCLUDE_FROM_ALL TRUE)
 
 set(MUSCRIPTOR_BASELINE_LIBRARIES)
 
-foreach(MUSCRIPTOR_TARGET muscriptor_ggml muscriptor_ggml_cpu ggml ggml-base ggml-metal ggml-vulkan pffft)
+foreach(MUSCRIPTOR_TARGET muscriptor_ggml muscriptor_ggml_cpu ggml ggml-base ggml-metal ggml-vulkan
+        muscriptor_vulkan_loader pffft)
     if(TARGET ${MUSCRIPTOR_TARGET})
         list(APPEND MUSCRIPTOR_BASELINE_LIBRARIES $<TARGET_FILE:${MUSCRIPTOR_TARGET}>)
     endif()
