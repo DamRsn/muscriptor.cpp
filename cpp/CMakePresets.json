@@ -9,7 +9,7 @@
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "MUSCRIPTOR_GGML_FP32_ACCUM": "ON"
+        "GGS_GGML_FP32_ACCUM": "ON"
       }
     },
     {
@@ -19,7 +19,7 @@
       "inherits": "parity",
       "binaryDir": "${sourceDir}/build-fast-cpu",
       "cacheVariables": {
-        "MUSCRIPTOR_GGML_FP32_ACCUM": "OFF"
+        "GGS_GGML_FP32_ACCUM": "OFF"
       }
     },
     {
@@ -40,7 +40,7 @@
       "binaryDir": "${sourceDir}/build-macos-x86_64",
       "cacheVariables": {
         "CMAKE_OSX_ARCHITECTURES": "x86_64",
-        "MUSCRIPTOR_CPU_VARIANTS": "ON"
+        "GGS_CPU_VARIANTS": "ON"
       }
     },
     {
@@ -50,7 +50,7 @@
       "inherits": "parity",
       "binaryDir": "${sourceDir}/build-windows-x64",
       "cacheVariables": {
-        "MUSCRIPTOR_CPU_VARIANTS": "ON"
+        "GGS_CPU_VARIANTS": "ON"
       }
     }
   ],

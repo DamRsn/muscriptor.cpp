@@ -127,7 +127,7 @@ results (`cpp/tests/inference.hpp`).
 | Option | Default | Effect |
 |---|---|---|
 | `--size` | `medium` | Checkpoint: `testdata/weights/muscriptor-<size>-<dtype>.gguf` and `testdata/refs/<size>/` |
-| `--device` | `gpu`, or `cpu` with `--weight-dtype f32` | `gpu` is the first GPU `availableDevices()` lists, integrated or not. Without one, it falls back to the CPU and the backend test fails on a GPU build |
+| `--device` | `gpu`, or `cpu` with `--weight-dtype f32` | `gpu` is the first GPU `ggs::availableDevices()` lists, integrated or not. Without one, it falls back to the CPU and the backend test fails on a GPU build |
 | `--weight-dtype` | `f16` | Which converted weights to load |
 | `--full` | off | Also run the `[slow]` tests. Naming any test or tag implies it |
 
@@ -150,9 +150,9 @@ options ([`PERFORMANCE.md`](PERFORMANCE.md)). Its `--device` also takes `auto`
 or an index from `--list-devices`, which checks each device against the
 selected weights and names the first op a device cannot run.
 
-On a build with CPU variants ([`BUILDING.md`](BUILDING.md#cpu-variants)), the
+On a build with CPU variants ([`BUILDING.md`](https://github.com/DamRsn/ggml-static/blob/main/docs/BUILDING.md#cpu-variants)), the
 CPU tests run on the variant the machine selects. To cover all three, run
-`--device cpu` once per variant with `MUSCRIPTOR_CPU_VARIANT` set to
+`--device cpu` once per variant with `GGS_CPU_VARIANT` set to
 `x86-64-v3`, `x86-64-v2+f16c` and `x86-64-v2`. `muscriptor_bench --list-devices` prints the variant
 in use.
 

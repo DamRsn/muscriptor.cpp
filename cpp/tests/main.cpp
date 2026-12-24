@@ -50,7 +50,7 @@ std::vector<std::string> expand(const std::string& inChoice, const std::array<co
  */
 std::string skipReason(const RunConfig& inConfig, bool inExpanded)
 {
-#if defined(MUSCRIPTOR_HAS_METAL) || defined(MUSCRIPTOR_HAS_VULKAN)
+#if defined(GGS_HAS_METAL) || defined(GGS_HAS_VULKAN)
     // Both GPU backends round some F32 operands to half, so an all-F32 build on
     // the GPU measures the backend, not the port (docs/PERFORMANCE.md).
     if (inConfig.device == Device::gpu && inConfig.weight_dtype == "f32") {

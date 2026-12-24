@@ -1,8 +1,9 @@
 #pragma once
 
-#include "muscriptor/device.hpp"
 #include "muscriptor/error.hpp"
 #include "muscriptor/note.hpp"
+
+#include <ggml_static/device.hpp>
 
 #include <cstddef>
 #include <expected>
@@ -101,8 +102,8 @@ struct TranscribeOptions {
 /** Options fixed at load: they decide where the weights and KV cache live. */
 struct LoadOptions {
     /**
-     * Index into `availableDevices()`, or empty for Auto: the GPU
-     * `autoDevice(devices, support)` names, falling back to the CPU. An
+     * Index into `ggs::availableDevices()`, or empty for Auto: the GPU
+     * `ggs::autoDevice(devices, support)` names, falling back to the CPU. An
      * explicit device that cannot run the checkpoint or fails to initialise
      * makes `load` return `Error::DeviceUnavailable`. `Transcriber::device`
      * reports where the model runs. CPU and GPU results are not bit-identical.
@@ -209,17 +210,17 @@ public:
      * sets up ggml's device for it, as a load would. Thread-safe.
      *
      * @param inDevice As `LoadOptions::device`.
-     * @return One entry per device of `availableDevices()`, in the same order,
+     * @return One entry per device of `ggs::availableDevices()`, in the same order,
      *         empty for a device not checked. Fails
      *         on a missing or unreadable checkpoint, an unsupported CPU and an
      *         index out of range, with the errors `load` returns; the other
      *         reasons `load` can reject a checkpoint are not checked.
      */
-    static std::expected<std::vector<std::optional<DeviceSupport>>, Error>
+    static std::expected<std::vector<std::optional<ggs::DeviceSupport>>, Error>
         checkDevices(const std::filesystem::path& inGgufPath, std::optional<std::size_t> inDevice = std::nullopt);
 
-    /** @return The device the model runs on, as listed by `availableDevices()`. */
-    const Device& device() const;
+    /** @return The device the model runs on, as listed by `ggs::availableDevices()`. */
+    const ggs::Device& device() const;
 
     ~Transcriber();
     Transcriber(Transcriber&&) noexcept;

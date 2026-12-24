@@ -276,7 +276,7 @@ bool gpu_enabled()
 
 std::optional<std::size_t> load_device()
 {
-    const std::size_t cpu = availableDevices().size() - 1;
+    const std::size_t cpu = ggs::availableDevices().size() - 1;
 
     if (gpu_enabled()) {
         return cpu > 0 ? std::optional<std::size_t>(0) : std::nullopt;

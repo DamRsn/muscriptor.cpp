@@ -1,13 +1,14 @@
 #include "muscriptor/model.hpp"
 #include "muscriptor/error.hpp"
 
-#include "device_backend.hpp"
 #include "format.hpp"
 #include "gguf_file.hpp"
 #include "instrument_groups.hpp"
 #include "muscriptor/stft.hpp"
 #include "muscriptor/transcriber.hpp"
 #include "trace.hpp"
+
+#include <ggml_static/backend.hpp>
 
 #include <ggml-alloc.h>
 #include <ggml-backend.h>
@@ -33,6 +34,26 @@ namespace
 {
 
     constexpr const char* ARCH = "muscriptor";
+
+    /** Runs `inFunction`, turning what ggml-static throws into this library's `Exception`. */
+    template <typename Function>
+    auto withDeviceErrors(const Function& inFunction)
+    {
+        try {
+            return inFunction();
+        } catch (const ggs::Exception& e) {
+            switch (e.error()) {
+                case ggs::Error::DeviceUnavailable:
+                    throw Exception(Error::DeviceUnavailable, e.what());
+                case ggs::Error::OutOfMemory:
+                    throw Exception(Error::OutOfMemory, e.what());
+                case ggs::Error::UnsupportedCpu:
+                    throw Exception(Error::UnsupportedCpu, e.what());
+            }
+
+            throw;
+        }
+    }
 
     std::string key(const std::string& suffix)
     {
@@ -82,7 +103,11 @@ namespace
     ggml_tensor* mulMat(ggml_context* inCtx, ggml_tensor* inA, ggml_tensor* inB)
     {
         ggml_tensor* out = ggml_mul_mat(inCtx, inA, inB);
-        ggml_mul_mat_set_prec(out, GGML_PREC_F32);
+
+        if (!ggml_prec_set_acc(out, GGML_PREC_F32)) {
+            throw Exception(Error::Internal, "ggml refused the accumulation precision of a matmul");
+        }
+
         return out;
     }
 
@@ -238,7 +263,7 @@ struct Model::Impl {
     Options opts;
 
     ggml_backend_t backend = nullptr;
-    Device device;
+    ggs::Device device;
     std::unique_ptr<GgufFile> file;
     Weights w;
 
@@ -603,12 +628,14 @@ Model Model::load(const std::filesystem::path& inGgufPath, Options inOptions)
     impl.opts.on_progress = {};
 
     // Every model needs a CPU backend, for the conditioning front-end at least.
-    requireCpuBackend();
+    withDeviceErrors([] { ggs::requireCpuBackend(); });
     openCheckpoint(impl, inGgufPath);
 
     // Not interruptible: on a GPU this can include compiling shaders.
-    InitialisedBackend initialised = initBackend(
-        inOptions.device, [&impl](ggml_backend_dev_t inDevice) { return firstUnsupportedOp(impl, inDevice); });
+    ggs::InitialisedBackend initialised = withDeviceErrors([&] {
+        return ggs::initBackend(inOptions.device,
+                                [&impl](ggml_backend_dev_t inDevice) { return firstUnsupportedOp(impl, inDevice); });
+    });
     impl.backend = initialised.backend;
     impl.device = std::move(initialised.device);
 
@@ -643,12 +670,7 @@ Model Model::load(const std::filesystem::path& inGgufPath, Options inOptions)
     }
 
     else {
-        impl.cond_backend = ggml_backend_cpu_init();
-
-        if (impl.cond_backend == nullptr) {
-            throw Exception(Error::OutOfMemory, "failed to initialise the CPU backend for the conditioning front-end");
-        }
-
+        impl.cond_backend = withDeviceErrors([] { return ggs::initCpuBackend(); });
         impl.owns_cond_backend = true;
 
         ggml_init_params params {};
@@ -702,7 +724,7 @@ const Hparams& Model::hparams() const
     return mImpl->hp;
 }
 
-const Device& Model::device() const
+const ggs::Device& Model::device() const
 {
     return mImpl->device;
 }
@@ -1115,7 +1137,7 @@ static std::string firstUnsupportedOp(Model::Impl& ioImpl, ggml_backend_dev_t in
         GraphScratch scratch(ioImpl.graph_buffer, ioImpl.max_graph_nodes);
         buildEvalGraph(ioImpl, scratch, n_cond_frames, 1, nullptr);
 
-        if (const ggml_tensor* node = firstUnsupportedNode(inDevice, scratch.gf); node != nullptr) {
+        if (const ggml_tensor* node = ggs::firstUnsupportedNode(inDevice, scratch.gf); node != nullptr) {
             return describeOp(node);
         }
     }
@@ -1123,18 +1145,20 @@ static std::string firstUnsupportedOp(Model::Impl& ioImpl, ggml_backend_dev_t in
     return {};
 }
 
-std::vector<std::optional<DeviceSupport>> Model::checkDevices(const std::filesystem::path& inGgufPath,
-                                                              const Options& inOptions)
+std::vector<std::optional<ggs::DeviceSupport>> Model::checkDevices(const std::filesystem::path& inGgufPath,
+                                                                   const Options& inOptions)
 {
-    requireCpuBackend();
+    withDeviceErrors([] { ggs::requireCpuBackend(); });
 
     Model model;
     Impl& impl = *model.mImpl;
     impl.opts.n_ctx = inOptions.n_ctx;
     openCheckpoint(impl, inGgufPath);
 
-    return checkDeviceSupport(inOptions.device,
-                              [&impl](ggml_backend_dev_t inDevice) { return firstUnsupportedOp(impl, inDevice); });
+    return withDeviceErrors([&] {
+        return ggs::checkDeviceSupport(
+            inOptions.device, [&impl](ggml_backend_dev_t inDevice) { return firstUnsupportedOp(impl, inDevice); });
+    });
 }
 
 std::vector<float> Model::prefill(std::span<const float> inConditioning,
