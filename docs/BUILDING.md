@@ -33,22 +33,19 @@ Building a GPU backend does not force its use: at run time the caller picks a
 device, or leaves it to Auto, which uses the CPU when no GPU is available
 ([`API.md`](API.md#devices)).
 
-The CPU test tolerances assume `GGS_GGML_FP32_ACCUM=ON`, its default. The
-`fast-cpu` preset turns it off, so the two can be compared with
-`--parity-report` ([`TESTING.md`](TESTING.md#diagnosing-a-failure)).
+The CPU test tolerances assume `GGS_GGML_FP32_ACCUM=ON`, its default.
 
 ## Presets
 
 | Preset | Build directory | Settings |
 |---|---|---|
 | `parity` | `cpp/build` | The defaults |
-| `fast-cpu` | `cpp/build-fast-cpu` | `GGS_GGML_FP32_ACCUM=OFF` |
 | `macos-arm64` | `cpp/build-macos-arm64` | `CMAKE_OSX_ARCHITECTURES=arm64` |
 | `macos-x86_64` | `cpp/build-macos-x86_64` | `CMAKE_OSX_ARCHITECTURES=x86_64`, `GGS_CPU_VARIANTS=ON`. Needs `llvm-objcopy`, e.g. Homebrew's `llvm` |
 | `windows-x64` | `cpp/build-windows-x64` | `GGS_CPU_VARIANTS=ON`. Needs clang-cl as `CC` and `CXX` |
 
-The platform presets build what ships. `parity` and `fast-cpu` build for
-the host, and on x86-64 that takes the compiler's instruction set, which is slow
+The platform presets build what ships. `parity` builds for the host, and on
+x86-64 that takes the compiler's instruction set, which is slow
 ([x86 instruction sets](https://github.com/DamRsn/ggml-static/blob/main/docs/BUILDING.md#x86-instruction-sets)). All inherit from `parity`.
 The presets need CMake 3.25 or later, and are run from `cpp/`:
 

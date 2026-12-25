@@ -185,9 +185,9 @@ fails at f32, the graph is wrong. Create the weights with
 is the limit. `msl-parity-report` summarises one or more reports side by side:
 
 ```bash
-./cpp/build/tests/muscriptor_tests --parity-report parity.jsonl
-./cpp/build-fast-cpu/tests/muscriptor_tests --device cpu --parity-report fast.jsonl
-uv run msl-parity-report fast.jsonl parity.jsonl
+./cpp/build/tests/muscriptor_tests --device gpu --parity-report gpu.jsonl
+./cpp/build/tests/muscriptor_tests --device cpu --parity-report cpu.jsonl
+uv run msl-parity-report gpu.jsonl cpu.jsonl
 ```
 
 ## Near-ties at F16
