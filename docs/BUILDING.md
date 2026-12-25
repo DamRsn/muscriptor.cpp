@@ -48,7 +48,7 @@ The CPU test tolerances assume `GGS_GGML_FP32_ACCUM=ON`, its default. The
 | `windows-x64` | `cpp/build-windows-x64` | `GGS_CPU_VARIANTS=ON`. Needs clang-cl as `CC` and `CXX` |
 
 The platform presets build what ships. `parity` and `fast-cpu` build for
-the host, and on x86-64 that is the fixed baseline
+the host, and on x86-64 that takes the compiler's instruction set, which is slow
 ([x86 instruction sets](https://github.com/DamRsn/ggml-static/blob/main/docs/BUILDING.md#x86-instruction-sets)). All inherit from `parity`.
 The presets need CMake 3.25 or later, and are run from `cpp/`:
 

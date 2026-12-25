@@ -106,7 +106,7 @@ struct Args {
     int threads = 0;
     int chunk = 0;
     int repeats = 1;
-    // cpu, gpu (the first GPU listed), auto, or an index into availableDevices().
+    // cpu, gpu (the first GPU listed), auto, or an index into ggs::availableDevices().
     std::string device = MUSCRIPTOR_TEST_DEVICE;
     bool list_devices = false;
     bool transcribe = false;
@@ -296,7 +296,7 @@ std::optional<Args> parseArgs(int inArgc, char** inArgv)
 
 /**
  * @param inDevice The `--device` value.
- * @param inDevices What `availableDevices()` returned.
+ * @param inDevices What `ggs::availableDevices()` returned.
  * @return The load option it names.
  */
 std::optional<std::size_t> loadDevice(const std::string& inDevice, const std::vector<ggs::Device>& inDevices)
@@ -438,7 +438,7 @@ int main(int argc, char** argv)
 
             std::printf("weights   %s\n", args.weights.filename().string().c_str());
             printDevice(transcriber->device());
-            std::printf("devices   %8.1f ms   (the process's first availableDevices call)\n", enumeration_ms);
+            std::printf("devices   %8.1f ms   (the process's first ggs::availableDevices call)\n", enumeration_ms);
             std::printf("init      %8.1f ms   (to the first progress report)\n", upload_began_ms.value_or(0.0));
             std::printf("upload    %8.1f ms\n", upload_ended_ms - upload_began_ms.value_or(0.0));
             std::printf("setup     %8.1f ms\n", total_ms - upload_ended_ms);

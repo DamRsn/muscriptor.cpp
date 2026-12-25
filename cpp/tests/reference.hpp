@@ -126,7 +126,7 @@ bool gpu_enabled();
 
 /**
  * The load option for the current configuration: for `--device gpu` the first
- * GPU `availableDevices()` lists, integrated or not, or Auto when there is none;
+ * GPU `ggs::availableDevices()` lists, integrated or not, or Auto when there is none;
  * for `--device cpu` the CPU entry.
  */
 std::optional<std::size_t> load_device();

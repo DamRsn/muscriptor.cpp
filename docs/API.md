@@ -299,7 +299,7 @@ starts from a clean state.
 | `InvalidCheckpoint` | Not a readable GGUF, or missing tensors or metadata |
 | `UnsupportedArch` | Audio framing other than 16 kHz / 100 Hz / hop 160, or inconsistent attention geometry |
 | `UnsupportedCheckpointVersion` | A GGUF with a different `muscriptor.format_version`, or none, as in a GGUF of another model |
-| `OutOfMemory` | Allocation failed, or no backend could be initialised |
+| `OutOfMemory` | Allocation failed, or the CPU backend could not be initialised |
 | `DeviceUnavailable` | `LoadOptions::device` is out of range, or that device cannot run the checkpoint or failed to initialise; or, under Auto, not even the CPU can run it |
 | `ContextOverflow` | A chunk's prefix plus its forced prompt does not fit in the KV cache |
 | `Cancelled` | A `should_cancel` predicate returned `true`, or the note callback returned `false` |
@@ -319,9 +319,12 @@ directory named after it (`v1/`).
 
 ## Logging
 
-The library prints nothing. ggml's log output, and the library's own messages
-(why a device was passed over, and the reason behind every error a call
-returns except `Cancelled`, prefixed `muscriptor: `), go through a sink that is silent by default:
+The library prints nothing. These go through a sink that is silent by default:
+
+- ggml's log output
+- why a device was passed over, prefixed `ggml-static: `
+- the reason behind every error a call returns except `Cancelled`, prefixed
+  `muscriptor: `
 
 ```c++
 ggs::setLogCallback([](ggs::LogLevel level, std::string_view text) { myLog(level, text); },

@@ -64,7 +64,8 @@ each, on a laptop:
 All three give the same 300-step token digest and the same 475 notes.
 
 The variants cost 1.8 MB of binary size: a statically linked Windows plugin,
-built Release with LTO, grew from 82.3 to 84.1 MB over the fixed baseline.
+built Release with LTO, grew from 82.3 to 84.1 MB over a build with one
+`ggml-cpu`.
 
 ## Loading
 

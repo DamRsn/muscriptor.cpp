@@ -18,7 +18,7 @@ include(FetchContent)
 # project that adds its own first shares it with every library that uses it, as
 # a binary can hold only one ggml. To use a local checkout instead, configure with
 #   -DFETCHCONTENT_SOURCE_DIR_GGML_STATIC=/path/to/ggml-static
-set(MUSCRIPTOR_GGML_STATIC_COMMIT 40fc0f8eb9af73c21e4ef4967e88beaccef5a654)
+set(MUSCRIPTOR_GGML_STATIC_COMMIT bfe846bf4f2ab9bc70e3d1d3e8ebb3bd7797a890)
 
 if(NOT TARGET ggml_static)
     FetchContent_Declare(ggml_static
