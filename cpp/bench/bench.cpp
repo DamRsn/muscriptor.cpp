@@ -106,7 +106,7 @@ struct Args {
     int threads = 0;
     int chunk = 0;
     int repeats = 1;
-    // cpu, gpu (the first GPU listed), auto, or an index into availableDevices().
+    // cpu, gpu (the first GPU listed), auto, or an index into ggs::availableDevices().
     std::string device = MUSCRIPTOR_TEST_DEVICE;
     bool list_devices = false;
     bool transcribe = false;
@@ -296,10 +296,10 @@ std::optional<Args> parseArgs(int inArgc, char** inArgv)
 
 /**
  * @param inDevice The `--device` value.
- * @param inDevices What `availableDevices()` returned.
+ * @param inDevices What `ggs::availableDevices()` returned.
  * @return The load option it names.
  */
-std::optional<std::size_t> loadDevice(const std::string& inDevice, const std::vector<msl::Device>& inDevices)
+std::optional<std::size_t> loadDevice(const std::string& inDevice, const std::vector<ggs::Device>& inDevices)
 {
     const std::size_t cpu = inDevices.size() - 1;
 
@@ -319,7 +319,7 @@ std::optional<std::size_t> loadDevice(const std::string& inDevice, const std::ve
     return static_cast<std::size_t>(std::stoul(inDevice));
 }
 
-void printDevice(const msl::Device& inDevice)
+void printDevice(const ggs::Device& inDevice)
 {
     std::printf("backend   %8s\n", inDevice.backend.c_str());
     std::printf("device    %s\n", inDevice.name.c_str());
@@ -341,15 +341,15 @@ int main(int argc, char** argv)
         // The first call pays for ggml's device enumeration; timed here so the
         // other modes' numbers do not include it.
         const Clock::time_point enumeration_began = Clock::now();
-        const std::vector<msl::Device> devices = msl::availableDevices();
+        const std::vector<ggs::Device> devices = ggs::availableDevices();
         const double enumeration_ms = millisSince(enumeration_began);
 
         if (args.list_devices) {
             // Every device, each checked on its own, against the weights when
             // they are there; the listing needs none.
             const Clock::time_point check_began = Clock::now();
-            std::expected<std::vector<std::optional<msl::DeviceSupport>>, msl::Error> support =
-                std::vector<std::optional<msl::DeviceSupport>>(devices.size());
+            std::expected<std::vector<std::optional<ggs::DeviceSupport>>, msl::Error> support =
+                std::vector<std::optional<ggs::DeviceSupport>>(devices.size());
 
             for (std::size_t i = 0; i < devices.size() && support.has_value(); ++i) {
                 if (auto checked = msl::Transcriber::checkDevices(args.weights, i); checked.has_value()) {
@@ -362,12 +362,12 @@ int main(int argc, char** argv)
             const double check_ms = millisSince(check_began);
 
             const std::size_t auto_device =
-                support.has_value() ? msl::autoDevice(devices, *support) : msl::autoDevice(devices);
+                support.has_value() ? ggs::autoDevice(devices, *support) : ggs::autoDevice(devices);
 
             for (std::size_t i = 0; i < devices.size(); ++i) {
-                const msl::Device& device = devices[i];
-                const std::optional<msl::DeviceSupport> checked =
-                    support.has_value() ? (*support)[i] : std::optional<msl::DeviceSupport> {};
+                const ggs::Device& device = devices[i];
+                const std::optional<ggs::DeviceSupport> checked =
+                    support.has_value() ? (*support)[i] : std::optional<ggs::DeviceSupport> {};
                 const std::string unsupported = !checked.has_value() || checked->supported() ? ""
                                                 : !checked->created()
                                                     ? "  could not be created: " + checked->creation_error
@@ -394,7 +394,7 @@ int main(int argc, char** argv)
                             msl::describe(support.error()));
             }
 
-            const std::string_view cpu_variant = msl::cpuVariant();
+            const std::string_view cpu_variant = ggs::cpuVariant();
             std::printf("cpu variant %.*s\n", static_cast<int>(cpu_variant.size()), cpu_variant.data());
             return 0;
         }
@@ -438,7 +438,7 @@ int main(int argc, char** argv)
 
             std::printf("weights   %s\n", args.weights.filename().string().c_str());
             printDevice(transcriber->device());
-            std::printf("devices   %8.1f ms   (the process's first availableDevices call)\n", enumeration_ms);
+            std::printf("devices   %8.1f ms   (the process's first ggs::availableDevices call)\n", enumeration_ms);
             std::printf("init      %8.1f ms   (to the first progress report)\n", upload_began_ms.value_or(0.0));
             std::printf("upload    %8.1f ms\n", upload_ended_ms - upload_began_ms.value_or(0.0));
             std::printf("setup     %8.1f ms\n", total_ms - upload_ended_ms);

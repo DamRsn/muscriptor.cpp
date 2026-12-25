@@ -1,0 +1,134 @@
+name: CI
+
+# Builds every platform and runs the tests that need no weights.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its previous run. Runs on main all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GGML_NO_BACKTRACE: "1"
+
+jobs:
+  linux-x64:
+    name: Linux x64 (CPU variants, Vulkan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The CPU variants need LLVM's binary tools, which are next to Clang in /usr/lib/llvm-19/bin.
+      - name: Install Clang, LLVM, Ninja and the Vulkan packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 llvm-19 ninja-build libvulkan-dev spirv-headers glslc
+
+      - name: Configure
+        working-directory: cpp
+        env:
+          CC: /usr/lib/llvm-19/bin/clang
+          CXX: /usr/lib/llvm-19/bin/clang++
+        run: cmake --preset parity -DGGS_CPU_VARIANTS=ON -DGGS_VULKAN=ON
+
+      - name: Build
+        run: cmake --build cpp/build
+
+      - name: Check that only the CPU variants go above the baseline
+        run: cmake --build cpp/build --target ggs_check_cpu_baseline
+
+      - name: Devices and CPU variant
+        run: ./cpp/build/bench/muscriptor_bench --list-devices
+
+      - name: Tests without weights
+        run: ./cpp/build/tests/muscriptor_tests "[pure]"
+
+  windows-x64:
+    name: Windows x64 (clang-cl, CPU variants, Vulkan)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      VULKAN_SDK_VERSION: 1.4.363.0
+      VULKAN_SDK_SHA256: 94A82D378F7A5E3E54C9DB7D2FB7016AF136E14AC0A18DBF0F2F67A36352D141
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore Vulkan SDK
+        id: sdk
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: C:\VulkanSDK\${{ env.VULKAN_SDK_VERSION }}
+          key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}
+
+      # sdk.lunarg.com answers 403 to some default User-Agents.
+      - name: Install Vulkan SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\vulkansdk.exe"
+          $url = "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_SDK_VERSION.exe"
+          Invoke-WebRequest -Uri $url -OutFile $exe -UserAgent "Mozilla/5.0"
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          if ($hash -ne $env:VULKAN_SDK_SHA256) { throw "Vulkan SDK installer sha256 is $hash" }
+          $p = Start-Process -Wait -PassThru -FilePath $exe -ArgumentList "--root", "C:\VulkanSDK\$env:VULKAN_SDK_VERSION", "--accept-licenses", "--default-answer", "--confirm-command", "install"
+          if ($p.ExitCode -ne 0) { throw "the Vulkan SDK installer exited with $($p.ExitCode)" }
+
+      # CC, CXX and RC also reach ggml's nested vulkan-shaders-gen build, which sees only the environment.
+      - name: Configure and build, and check that only the CPU variants go above the baseline
+        shell: cmd
+        working-directory: cpp
+        env:
+          CC: C:/Program Files/LLVM/bin/clang-cl.exe
+          CXX: C:/Program Files/LLVM/bin/clang-cl.exe
+          RC: C:/Program Files/LLVM/bin/llvm-rc.exe
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set VULKAN_SDK=C:\VulkanSDK\%VULKAN_SDK_VERSION%
+          cmake --preset windows-x64 -DGGS_VULKAN=ON -DCMAKE_LINKER="C:/Program Files/LLVM/bin/lld-link.exe" || exit /b 1
+          cmake --build build-windows-x64 || exit /b 1
+          cmake --build build-windows-x64 --target ggs_check_cpu_baseline || exit /b 1
+
+      - name: Devices and CPU variant
+        run: ./cpp/build-windows-x64/bench/muscriptor_bench.exe --list-devices
+
+      - name: Tests without weights
+        run: ./cpp/build-windows-x64/tests/muscriptor_tests.exe "[pure]"
+
+  macos-arm64:
+    name: macOS arm64 (Metal)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Ninja and the Metal toolchain
+        run: |
+          command -v ninja || brew install ninja
+          xcrun -sdk macosx metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+
+      - name: Configure
+        working-directory: cpp
+        run: cmake --preset macos-arm64
+
+      - name: Build
+        run: cmake --build cpp/build-macos-arm64
+
+      - name: Devices
+        run: ./cpp/build-macos-arm64/bench/muscriptor_bench --list-devices
+
+      - name: Tests without weights
+        run: ./cpp/build-macos-arm64/tests/muscriptor_tests "[pure]"

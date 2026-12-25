@@ -28,9 +28,9 @@ TEST_CASE("the backend is the one that was asked for", "[backend]")
 
     // With a GPU backend built, --device gpu must not fall back to the CPU, or
     // the GPU ladder would pass without testing the GPU.
-#if defined(MUSCRIPTOR_HAS_METAL)
+#if defined(GGS_HAS_METAL)
     CHECK(name == "Metal");
-#elif defined(MUSCRIPTOR_HAS_VULKAN)
+#elif defined(GGS_HAS_VULKAN)
     CHECK(name == "Vulkan");
 #else
     // No GPU backend in the build. Asking for one must degrade, not fail.

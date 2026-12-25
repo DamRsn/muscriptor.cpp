@@ -1,3 +1,9 @@
+# Catch2 is built here and must match ggml-static's iterator debug level, which
+# reaches only the targets that link it.
+if(GGS_VULKAN AND MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    add_compile_definitions(_ITERATOR_DEBUG_LEVEL=0)
+endif()
+
 include(FetchContent)
 
 # Pinned by full commit rather than by tag, for the same reason ggml is: a tag
@@ -67,11 +73,5 @@ target_compile_definitions(muscriptor_tests
 # test_backend.cpp asserts a different contract depending on whether a GPU
 # backend exists at all: with one, --device gpu must actually reach it;
 # without one, the same request must degrade to CPU.
-if(MUSCRIPTOR_METAL)
-    target_compile_definitions(muscriptor_tests PRIVATE MUSCRIPTOR_HAS_METAL)
-    muscriptor_add_metal_library(muscriptor_tests)
-endif()
-
-if(MUSCRIPTOR_VULKAN)
-    target_compile_definitions(muscriptor_tests PRIVATE MUSCRIPTOR_HAS_VULKAN)
-endif()
+# ggml_static defines GGS_HAS_METAL and GGS_HAS_VULKAN.
+ggs_add_metal_library(muscriptor_tests)

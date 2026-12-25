@@ -8,7 +8,7 @@ much* a faster build misses by instead of only that it does.
 
     ./cpp/build/tests/muscriptor_tests --parity-report parity.jsonl
     uv run msl-parity-report parity.jsonl                 # worst tensors first
-    uv run msl-parity-report fast.jsonl parity.jsonl      # side by side, one column per file
+    uv run msl-parity-report gpu.jsonl cpu.jsonl          # side by side, one column per file
 """
 
 from __future__ import annotations

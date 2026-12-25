@@ -52,7 +52,7 @@ each other between ops, and competing for cores slows both runs down severalfold
 
 On an Intel Core i7-10710U (6 cores, Windows, clang-cl), `medium` at F16 on
 the CPU, built with the `windows-x64` preset, with each variant forced through
-`MUSCRIPTOR_CPU_VARIANT` ([`BUILDING.md`](BUILDING.md#cpu-variants)). One run
+`GGS_CPU_VARIANT` ([`BUILDING.md`](https://github.com/DamRsn/ggml-static/blob/main/docs/BUILDING.md#cpu-variants)). One run
 each, on a laptop:
 
 | Variant | Real-time factor | Prefill, chunk 0 | Decode p50 |
@@ -64,12 +64,13 @@ each, on a laptop:
 All three give the same 300-step token digest and the same 475 notes.
 
 The variants cost 1.8 MB of binary size: a statically linked Windows plugin,
-built Release with LTO, grew from 82.3 to 84.1 MB over the fixed baseline.
+built Release with LTO, grew from 82.3 to 84.1 MB over a build with one
+`ggml-cpu`.
 
 ## Loading
 
 `muscriptor_bench --load-profile` times `Transcriber::load` through its public
-callbacks. It calls `availableDevices()` first, and times it separately as
+callbacks. It calls `ggs::availableDevices()` first, and times it separately as
 **Devices**: that call initialises the GPU backends, once per process, whether
 or not the model then runs on a GPU. **Init** runs up to the first
 `on_progress` call: backend initialisation, reading the GGUF metadata, and
@@ -87,7 +88,7 @@ M1 Pro, weights file already in the page cache, two runs per row, in ms:
 | `medium` | Metal | 25–26 | 21–23 | 165–168 | 54 | 240–245 |
 | `large` | Metal | 26–29 | 88–89 | 735–740 | 135 | 958–964 |
 
-**Load total** excludes Devices. Built with `MUSCRIPTOR_METAL_PRECOMPILED=OFF`,
+**Load total** excludes Devices. Built with `GGS_METAL_PRECOMPILED=OFF`,
 the first Metal initialisation on a shader-cache miss takes about 20 s, inside
 the Devices step ([`BUILDING.md`](BUILDING.md#metal)).
 

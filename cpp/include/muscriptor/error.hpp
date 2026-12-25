@@ -34,7 +34,7 @@ enum class Error {
     // signal, instrument selection or prelude setting.
     InvalidResumePoint,
     // The CPU lacks the instruction set of every CPU-backend variant this build
-    // has, or of the one `MUSCRIPTOR_CPU_VARIANT` names (`cpuVariant`).
+    // has, or of the one `GGS_CPU_VARIANT` names (`ggs::cpuVariant`).
     UnsupportedCpu,
 };
 

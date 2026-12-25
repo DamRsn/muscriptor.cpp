@@ -23,7 +23,8 @@ and reproduces its token streams and note lists.
 ## Quick start
 
 Build requirements: CMake 3.24+, Ninja, a C++23 compiler, and network access,
-since configuring fetches the pinned ggml.
+since configuring fetches [ggml-static](https://github.com/DamRsn/ggml-static),
+which fetches ggml.
 
 ```bash
 cmake -S cpp -B cpp/build -G Ninja -DMUSCRIPTOR_BUILD_TESTS=OFF
@@ -82,7 +83,12 @@ auto notes = transcriber->transcribe(samples, options);
 ```cmake
 add_subdirectory(third_party/muscriptor.cpp/cpp muscriptor)
 target_link_libraries(MyApp PRIVATE muscriptor_ggml)
+ggs_add_metal_library(MyApp)
 ```
+
+`ggs_add_metal_library` ships the Metal shaders with the executable or bundle,
+and does nothing on other platforms. Without it, a Mac app runs on the CPU. To
+use another library built on ggml-static as well, add ggml-static before both.
 
 Everything links statically: the library, ggml and pffft. Consumers inherit
 C++23 and, on Apple, one architecture per build tree and a macOS 11.0

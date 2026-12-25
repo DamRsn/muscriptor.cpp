@@ -42,9 +42,9 @@ called on the loading thread, cover it:
 
 - **Empty, the default: Auto.** The first discrete GPU, otherwise the first
   integrated GPU, among those that can run the checkpoint, and the CPU when
-  there is none or it fails to initialise. `autoDevice(devices, support)` says
+  there is none or it fails to initialise. `ggs::autoDevice(devices, support)` says
   which one that is before loading.
-- **An index into `availableDevices()`.** A requirement, not a request: if
+- **An index into `ggs::availableDevices()`.** A requirement, not a request: if
   that device cannot run the checkpoint, fails to initialise, or the index is
   out of range, `load` returns `Error::DeviceUnavailable` rather than running
   somewhere else.
@@ -66,10 +66,10 @@ use touches no other GPU. Each checked device gets a `DeviceSupport`:
 and `creation_error` says why it could not be created or initialised. A device
 that failed once is never retried in the process, so a check after a failed
 load reports it too. A device not checked gets an empty entry.
-`autoDevice(devices, support)` names the device Auto runs on as far as the
+`ggs::autoDevice(devices, support)` names the device Auto runs on as far as the
 check knows: the CPU when the GPU it would try could not be created.
 
-`availableDevices()` lists the GPUs in the backend's own order, then the CPU,
+`ggs::availableDevices()` lists the GPUs in the backend's own order, then the CPU,
 which is always last, so the list is never empty. Each `Device` has a `name`
 (e.g. `"NVIDIA GeForce RTX 4070"`, `"Apple M1 Pro"`, `"CPU"`), a `backend`
 (`"Metal"`, `"Vulkan"` or `"CPU"`, stable enough for a host to branch on), an
@@ -91,15 +91,15 @@ which is always last, so the list is never empty. Each `Device` has a `name`
 ### CPU variant
 
 Every model also runs its conditioning front-end on the CPU, whatever the
-device. On a build with CPU variants ([`BUILDING.md`](BUILDING.md#cpu-variants)),
-`cpuVariant()` names the instruction-set variant the CPU backend uses:
+device. On a build with CPU variants ([`BUILDING.md`](https://github.com/DamRsn/ggml-static/blob/main/docs/BUILDING.md#cpu-variants)),
+`ggs::cpuVariant()` names the instruction-set variant the CPU backend uses:
 `"x86-64-v3"`, `"x86-64-v2+f16c"` or `"x86-64-v2"`. It is `"default"` on other
 builds, and empty on a CPU below `x86-64-v2`, where every load returns
 `Error::UnsupportedCpu`.
 
-The `MUSCRIPTOR_CPU_VARIANT` environment variable forces one of the three, for
+The `GGS_CPU_VARIANT` environment variable forces one of the three, for
 tests and benchmarks. A variant the CPU cannot run, or an unknown name, makes
-`cpuVariant()` empty and loads fail the same way, rather than run code the CPU
+`ggs::cpuVariant()` empty and loads fail the same way, rather than run code the CPU
 cannot execute.
 
 ## Transcribing
@@ -299,14 +299,14 @@ starts from a clean state.
 | `InvalidCheckpoint` | Not a readable GGUF, or missing tensors or metadata |
 | `UnsupportedArch` | Audio framing other than 16 kHz / 100 Hz / hop 160, or inconsistent attention geometry |
 | `UnsupportedCheckpointVersion` | A GGUF with a different `muscriptor.format_version`, or none, as in a GGUF of another model |
-| `OutOfMemory` | Allocation failed, or no backend could be initialised |
+| `OutOfMemory` | Allocation failed, or the CPU backend could not be initialised |
 | `DeviceUnavailable` | `LoadOptions::device` is out of range, or that device cannot run the checkpoint or failed to initialise; or, under Auto, not even the CPU can run it |
 | `ContextOverflow` | A chunk's prefix plus its forced prompt does not fit in the KV cache |
 | `Cancelled` | A `should_cancel` predicate returned `true`, or the note callback returned `false` |
 | `InvalidArgument` | Unusable `TranscribeOptions`, e.g. an instrument outside the named groups |
 | `Internal` | A bug in the library |
 | `InvalidResumePoint` | `TranscribeOptions::resume_from` is malformed, or does not match this call's signal and options |
-| `UnsupportedCpu` | The CPU lacks the instruction sets of every CPU variant in the build, or of the one `MUSCRIPTOR_CPU_VARIANT` names ([CPU variant](#cpu-variant)) |
+| `UnsupportedCpu` | The CPU lacks the instruction sets of every CPU variant in the build, or of the one `GGS_CPU_VARIANT` names ([CPU variant](#cpu-variant)) |
 
 ## Checkpoint format version
 
@@ -319,13 +319,16 @@ directory named after it (`v1/`).
 
 ## Logging
 
-The library prints nothing. ggml's log output, and the library's own messages
-(why a device was passed over, and the reason behind every error a call
-returns except `Cancelled`, prefixed `muscriptor: `), go through a sink that is silent by default:
+The library prints nothing. These go through a sink that is silent by default:
+
+- ggml's log output
+- why a device was passed over, prefixed `ggml-static: `
+- the reason behind every error a call returns except `Cancelled`, prefixed
+  `muscriptor: `
 
 ```c++
-msl::setLogCallback([](msl::LogLevel level, std::string_view text) { myLog(level, text); },
-                    msl::LogLevel::Debug);
+ggs::setLogCallback([](ggs::LogLevel level, std::string_view text) { myLog(level, text); },
+                    ggs::LogLevel::Debug);
 ```
 
 The sink is process-wide, as ggml's log hook is, and the last call wins. ggml's
@@ -346,7 +349,7 @@ those bypass the sink.
 - On Windows and Linux, do not call ggml's global backend registry
   (`ggml_backend_dev_*`, `ggml_backend_reg_*`) from the host. On a machine
   without the Vulkan loader it faults on Windows and aborts on Linux
-  ([`BUILDING.md`](BUILDING.md#vulkan)).
+  ([`BUILDING.md`](https://github.com/DamRsn/ggml-static/blob/main/docs/BUILDING.md#vulkan)).
 
 ## `msl::Model`
 

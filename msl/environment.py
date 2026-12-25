@@ -1,7 +1,7 @@
 """Capture the exact toolchain a set of artifacts was produced with.
 
 Every reference dump embeds this dict in its manifest, so a dumped number can be
-traced back to the ggml commit, reference implementation and compiler.
+traced back to the ggml-static commit, reference implementation and compiler.
 """
 
 from __future__ import annotations
@@ -50,15 +50,16 @@ def _muscriptor_commit() -> str:
     return json.loads(record).get("vcs_info", {}).get("commit_id", "unknown")[:8]
 
 
-def _pinned_ggml_commit() -> str:
-    """Short form of the ggml commit ``cpp/CMakeLists.txt`` pins.
+def _pinned_ggml_static_commit() -> str:
+    """Short form of the ggml-static commit ``cpp/CMakeLists.txt`` pins.
 
-    Read from the pin, which is the commit the build fetches.
+    Read from the pin, which is the commit the build fetches. ggml-static pins
+    ggml.
     """
     path = paths.CPP_DIR / "CMakeLists.txt"
-    match = re.search(r"set\(MUSCRIPTOR_GGML_COMMIT\s+([0-9a-f]{40})\)", path.read_text())
+    match = re.search(r"set\(MUSCRIPTOR_GGML_STATIC_COMMIT\s+([0-9a-f]{40})\)", path.read_text())
     if match is None:
-        raise RuntimeError(f"no MUSCRIPTOR_GGML_COMMIT pin found in {path}")
+        raise RuntimeError(f"no MUSCRIPTOR_GGML_STATIC_COMMIT pin found in {path}")
     return match.group(1)[:8]
 
 
@@ -84,7 +85,7 @@ def describe() -> dict[str, str]:
         "torch": torch.__version__,
         "numpy": numpy.__version__,
         "muscriptor_commit": _muscriptor_commit(),
-        "ggml_commit": _pinned_ggml_commit(),
+        "ggml_static_commit": _pinned_ggml_static_commit(),
         "muscriptor_cpp_commit": _git_commit(paths.REPO_ROOT),
         "clang": _tool_version(["clang++", "--version"]),
         "cmake": _tool_version(["cmake", "--version"]),

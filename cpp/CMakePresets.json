@@ -9,17 +9,7 @@
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "MUSCRIPTOR_GGML_FP32_ACCUM": "ON"
-      }
-    },
-    {
-      "name": "fast-cpu",
-      "displayName": "Fast CPU: fp16 accumulation on ARM",
-      "description": "fp16 accumulation on ARM. Run the ladder with --parity-report to see what it costs.",
-      "inherits": "parity",
-      "binaryDir": "${sourceDir}/build-fast-cpu",
-      "cacheVariables": {
-        "MUSCRIPTOR_GGML_FP32_ACCUM": "OFF"
+        "GGS_GGML_FP32_ACCUM": "ON"
       }
     },
     {
@@ -40,7 +30,7 @@
       "binaryDir": "${sourceDir}/build-macos-x86_64",
       "cacheVariables": {
         "CMAKE_OSX_ARCHITECTURES": "x86_64",
-        "MUSCRIPTOR_CPU_VARIANTS": "ON"
+        "GGS_CPU_VARIANTS": "ON"
       }
     },
     {
@@ -50,7 +40,7 @@
       "inherits": "parity",
       "binaryDir": "${sourceDir}/build-windows-x64",
       "cacheVariables": {
-        "MUSCRIPTOR_CPU_VARIANTS": "ON"
+        "GGS_CPU_VARIANTS": "ON"
       }
     }
   ],
@@ -58,10 +48,6 @@
     {
       "name": "parity",
       "configurePreset": "parity"
-    },
-    {
-      "name": "fast-cpu",
-      "configurePreset": "fast-cpu"
     },
     {
       "name": "macos-arm64",

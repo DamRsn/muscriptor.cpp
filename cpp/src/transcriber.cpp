@@ -4,12 +4,13 @@
 
 #include "format.hpp"
 #include "instrument_groups.hpp"
-#include "log.hpp"
 #include "note_assembler.hpp"
 #include "open_note_tracker.hpp"
 #include "resume_point.hpp"
 #include "silence_gate.hpp"
 #include "vocabulary.hpp"
+
+#include <ggml_static/log.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -157,7 +158,7 @@ public:
                                                        const TranscribeOptions& inOptions,
                                                        const NoteCallback& inCallback);
 
-    const Device& device() const { return mModel.device(); }
+    const ggs::Device& device() const { return mModel.device(); }
 
 private:
     /**
@@ -544,7 +545,8 @@ namespace
         }
 
         if (error != Error::Cancelled) {
-            logMessage(LogLevel::Error, msl::format("{} failed ({}): {}", inCall, describe(error), reason));
+            ggs::logMessage(
+                ggs::LogLevel::Error, "muscriptor", msl::format("{} failed ({}): {}", inCall, describe(error), reason));
         }
 
         return error;
@@ -596,7 +598,7 @@ std::expected<Transcriber, Error> Transcriber::load(const std::filesystem::path&
     }
 }
 
-std::expected<std::vector<std::optional<DeviceSupport>>, Error>
+std::expected<std::vector<std::optional<ggs::DeviceSupport>>, Error>
     Transcriber::checkDevices(const std::filesystem::path& inGgufPath, std::optional<std::size_t> inDevice)
 {
     try {
@@ -609,7 +611,7 @@ std::expected<std::vector<std::optional<DeviceSupport>>, Error>
     }
 }
 
-const Device& Transcriber::device() const
+const ggs::Device& Transcriber::device() const
 {
     return mImpl->device();
 }

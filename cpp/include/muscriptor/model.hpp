@@ -1,6 +1,6 @@
 #pragma once
 
-#include "muscriptor/device.hpp"
+#include <ggml_static/device.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -83,10 +83,10 @@ public:
      * `Transcriber::checkDevices`. Only `inOptions.device` and
      * `inOptions.n_ctx` are read.
      *
-     * @return One entry per device of `availableDevices()`, in the same order.
+     * @return One entry per device of `ggs::availableDevices()`, in the same order.
      */
-    static std::vector<std::optional<DeviceSupport>> checkDevices(const std::filesystem::path& inGgufPath,
-                                                                  const Options& inOptions = {});
+    static std::vector<std::optional<ggs::DeviceSupport>> checkDevices(const std::filesystem::path& inGgufPath,
+                                                                       const Options& inOptions = {});
 
     ~Model();
     Model(Model&&) noexcept;
@@ -96,8 +96,8 @@ public:
 
     const Hparams& hparams() const;
 
-    /** @return The device in use, as listed by `availableDevices()`. */
-    const Device& device() const;
+    /** @return The device in use, as listed by `ggs::availableDevices()`. */
+    const ggs::Device& device() const;
 
     /**
      * Node count of the most recent evaluation graph, and the capacity it was

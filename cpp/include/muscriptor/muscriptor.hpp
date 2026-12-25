@@ -19,11 +19,13 @@
  * are the caller's -- docs/API.md explains why the seam sits there.
  *
  * Nothing is written to stdout or stderr unless the host asks for it with
- * `setLogCallback` -- log.hpp.
+ * `ggs::setLogCallback`. The devices to choose from are `ggs::availableDevices()`.
+ * Both come from ggml-static, and are shared by every library built on it.
  */
 
-#include "muscriptor/device.hpp"
 #include "muscriptor/error.hpp"
-#include "muscriptor/log.hpp"
 #include "muscriptor/note.hpp"
 #include "muscriptor/transcriber.hpp"
+
+#include <ggml_static/device.hpp>
+#include <ggml_static/log.hpp>
